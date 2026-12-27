@@ -1215,13 +1215,167 @@ function taskStatusText(s){return s==='done'?'Tamamlandı':s==='postponed'?'Erte
 function statusBadge(s){return s==='done'?'<span class="badge">TAMAMLANDI</span>':s==='postponed'?'<span class="badge amber">ERTELENDİ</span>':'<span class="badge blue">BEKLİYOR</span>'}
 function taskItem(t,compact=false){return `<div class="row-item"><input class="check" type="checkbox" data-action="toggle-task" data-id="${t.id}" ${t.status==='done'?'checked':''} aria-label="Görevi tamamla"><div class="item-main"><div class="item-title">${esc(t.title)}</div><div class="item-meta">${esc(t.category||'Genel')}${t.time?' · '+esc(t.time):''}${t.note?' · '+esc(t.note):''}</div></div>${compact?statusBadge(t.status):`<div class="list-actions"><button class="small-icon" data-action="postpone-task" data-id="${t.id}" title="Ertele">↷</button><button class="small-icon" data-action="delete-task" data-id="${t.id}" title="Sil">×</button></div>`}</div>`}
 function scheduleItem(s){return `<div class="row-item"><div class="domain-icon" style="width:34px;height:34px;font-size:13px">${s.type==='Spor'?'◉':s.type==='İbadet'?'☾':s.type==='Ders'?'▤':s.type==='Mola'?'☕':'◷'}</div><div class="item-main"><div class="item-title">${esc(s.title)}</div><div class="item-meta">${esc(s.type||'Genel')}</div></div><div class="item-time">${esc(s.start)} – ${esc(s.end)}</div><button class="small-icon" data-action="delete-schedule" data-id="${s.id}">×</button></div>`}
-function renderDashboard(){const d=selectedDate;const tasks=sortTasksByTime(data.tasks.filter(t=>t.date===d));const done=tasks.filter(t=>t.status==='done').length;const sports=data.sports.filter(s=>s.date===d);const sportMin=sports.reduce((a,b)=>a+Number(b.minutes||0),0);const w=getWorship(d);const wCount=PRAYERS.filter(p=>w.prayers[p]).length+HABITS.filter(h=>w.habits[h[0]]).length;const st=data.study.filter(s=>s.date===d);const studyMin=st.reduce((a,b)=>a+Number(b.minutes||0),0);const taskPct=tasks.length?done/tasks.length*100:0;const worshipPct=wCount/8*100;const studyPct=Math.min(100,studyMin/(Number(data.settings.target)||120)*100);const daily=Math.round((taskPct+worshipPct+studyPct+(Math.min(100,sportMin/45*100)))/4);
-$('#studyTargetHint').textContent='Günlük hedef: '+(Number(data.settings.target)||120)+' dk';$('#dashboardDate').textContent=fmtDate(d,{day:'2-digit',month:'long',year:'numeric',weekday:'long'});$('#dashboardFocusChip').textContent='✦ ÖNCELİK · '+focusLabel().toLocaleUpperCase('tr-TR');$('#heroDate').textContent=fmtDate(d,{day:'numeric',month:'long',year:'numeric'});$('#taskStat').textContent=done+'/'+tasks.length;$('#taskBar').style.width=taskPct+'%';$('#sportStat').textContent=sportMin+' dk';$('#sportBar').style.width=Math.min(100,sportMin/45*100)+'%';$('#worshipStat').textContent=wCount+'/8';$('#worshipBar').style.width=worshipPct+'%';$('#studyStat').textContent=studyMin+' dk';$('#studyBar').style.width=studyPct+'%';$('#dailyPercent').textContent=daily+'%';$('#dailyRing').style.background=`conic-gradient(var(--green) ${daily*3.6}deg,#29392b 0deg)`;
-const taskBox=$('#dashboardTasks');taskBox.innerHTML=tasks.length?tasks.slice(0,5).map(t=>taskItem(t,true)).join(''):'<div class="empty"><strong>Henüz görev eklemedin.</strong>Bugün için küçük bir adım belirleyerek başlayabilirsin.</div>';
-const sch=data.schedule.filter(s=>s.date===d).sort((a,b)=>a.start.localeCompare(b.start));$('#dashboardSchedule').innerHTML=sch.length?sch.slice(0,5).map(scheduleItem).join(''):'<div class="empty">Bugün için saatli program yok.</div>';
-$('#domainProgress').innerHTML=[['◉','Spor',sportMin+' dakika',Math.min(100,sportMin/45*100)],['☾','İbadet',wCount+' / 8 hedef',worshipPct],['▤','Ders',studyMin+' / '+(data.settings.target||120)+' dakika',studyPct]].map(x=>`<div class="domain-row"><div class="domain-icon">${x[0]}</div><div class="domain-main"><strong>${x[1]}</strong><span>${x[2]}</span><div class="mini-progress" style="margin-top:7px"><div class="progress-line"><span style="width:${x[3]}%"></span></div></div></div><div class="domain-percent">${Math.round(x[3])}%</div></div>`).join('');
-const exams=data.exams.filter(e=>e.date>=d).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);$('#dashboardExams').innerHTML=exams.length?exams.map(e=>`<div class="row-item"><div class="domain-icon" style="font-size:13px">✎</div><div class="item-main"><div class="item-title">${esc(e.name)}</div><div class="item-meta">${fmtDate(e.date,{day:'numeric',month:'short'})}</div></div><span class="badge amber">${Math.ceil((dateObj(e.date)-dateObj(d))/86400000)} gün</span></div>`).join(''):'<div class="empty">Yaklaşan sınav eklenmedi.</div>';
-renderChart($('#weeklyChart'),weekData(d));}
+
+function renderDashboard() {
+    const d = selectedDate;
+
+    const tasks = sortTasksByTime(
+        data.tasks.filter(t => t.date === d)
+    );
+
+    const done = tasks.filter(
+        t => t.status === 'done'
+    ).length;
+
+    const sports = data.sports.filter(
+        s => s.date === d
+    );
+
+    const sportMin = sports.reduce(
+        (a, b) => a + Number(b.minutes || 0), 0
+    );
+
+    // Kullanıcının belirlediği günlük spor hedefi
+    const sportTarget = Math.max(
+        1,
+        Number(data.settings.sportTargetMinutes) || 45
+    );
+
+    const sportPct = Math.min(
+        100,
+        sportMin / sportTarget * 100
+    );
+
+    const w = getWorship(d);
+
+    const wCount =
+        PRAYERS.filter(p => w.prayers[p]).length +
+        HABITS.filter(h => w.habits[h[0]]).length;
+
+    const st = data.study.filter(
+        s => s.date === d
+    );
+
+    const studyMin = st.reduce(
+        (a, b) => a + Number(b.minutes || 0), 0
+    );
+
+    const taskPct = tasks.length
+        ? done / tasks.length * 100
+        : 0;
+
+    const worshipPct = wCount / 8 * 100;
+
+    const studyTarget = Math.max(
+        1,
+        Number(data.settings.target) || 120
+    );
+
+    const studyPct = Math.min(
+        100,
+        studyMin / studyTarget * 100
+    );
+
+    const daily = Math.round(
+        (taskPct + worshipPct + studyPct + sportPct) / 4
+    );
+
+    $('#studyTargetHint').textContent =
+        'Günlük hedef: ' + studyTarget + ' dk';
+
+    $('#dashboardDate').textContent = fmtDate(d, {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+        weekday: 'long'
+    });
+
+    $('#dashboardFocusChip').textContent =
+        '✦ ÖNCELİK · ' +
+        focusLabel().toLocaleUpperCase('tr-TR');
+
+    $('#heroDate').textContent = fmtDate(d, {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+    });
+
+    $('#taskStat').textContent = done + '/' + tasks.length;
+    $('#taskBar').style.width = taskPct + '%';
+
+    $('#sportStat').textContent = sportMin + ' dk';
+    $('#sportBar').style.width = sportPct + '%';
+
+    $('#worshipStat').textContent = wCount + '/8';
+    $('#worshipBar').style.width = worshipPct + '%';
+
+    $('#studyStat').textContent = studyMin + ' dk';
+    $('#studyBar').style.width = studyPct + '%';
+
+    $('#dailyPercent').textContent = daily + '%';
+
+    $('#dailyRing').style.background =
+        `conic-gradient(var(--green) ${daily * 3.6}deg, #29392b 0deg)`;
+
+    const taskBox = $('#dashboardTasks');
+
+    taskBox.innerHTML = tasks.length
+        ? tasks.slice(0, 5).map(t => taskItem(t, true)).join('')
+        : '<div class="empty"><strong>Henüz görev eklemedin.</strong>Bugün için küçük bir adım belirleyerek başlayabilirsin.</div>';
+
+    const sch = data.schedule
+        .filter(s => s.date === d)
+        .sort((a, b) => a.start.localeCompare(b.start));
+
+    $('#dashboardSchedule').innerHTML = sch.length
+        ? sch.slice(0, 5).map(scheduleItem).join('')
+        : '<div class="empty">Bugün için saatli program yok.</div>';
+
+    $('#domainProgress').innerHTML = [
+        ['◉', 'Spor', sportMin + ' / ' + sportTarget + ' dakika', sportPct],
+        ['☾', 'İbadet', wCount + ' / 8 hedef', worshipPct],
+        ['▤', 'Ders', studyMin + ' / ' + studyTarget + ' dakika', studyPct]
+    ].map(x => `
+        <div class="domain-row">
+            <div class="domain-icon">${x[0]}</div>
+            <div class="domain-main">
+                <strong>${x[1]}</strong>
+                <span>${x[2]}</span>
+                <div class="mini-progress" style="margin-top:7px">
+                    <div class="progress-line">
+                        <span style="width:${x[3]}%"></span>
+                    </div>
+                </div>
+            </div>
+            <div class="domain-percent">${Math.round(x[3])}%</div>
+        </div>
+    `).join('');
+
+    const exams = data.exams
+        .filter(e => e.date >= d)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(0, 3);
+
+    $('#dashboardExams').innerHTML = exams.length
+        ? exams.map(e => `
+            <div class="row-item">
+                <div class="domain-icon" style="font-size:13px">✎</div>
+                <div class="item-main">
+                    <div class="item-title">${esc(e.name)}</div>
+                    <div class="item-meta">
+                        ${fmtDate(e.date, {day:'numeric', month:'short'})}
+                    </div>
+                </div>
+                <span class="badge amber">
+                    ${Math.ceil((dateObj(e.date) - dateObj(d)) / 86400000)} gün
+                </span>
+            </div>
+        `).join('')
+        : '<div class="empty">Yaklaşan sınav eklenmedi.</div>';
+
+    renderChart($('#weeklyChart'), weekData(d));
+}
+
 function renderPlanner(){const d=selectedDate;$('#plannerDateLabel').textContent=fmtDate(d);$('#taskListSummary').textContent=data.tasks.filter(t=>t.date===d).length+' görev';let tasks=data.tasks.filter(t=>t.date===d);const f=$('#taskFilter').value;tasks=tasks.filter(t=>f==='all'||(f==='open'&&t.status==='open')||(f==='done'&&t.status==='done')||(f==='postponed'&&t.status==='postponed'));tasks=sortTasksByTime(tasks);$('#taskList').innerHTML=tasks.length?tasks.map(t=>taskItem(t)).join(''):'<div class="empty"><strong>Bu filtrede görev yok.</strong>Yeni bir görev ekleyerek planını oluşturmaya başla.</div>';
 const sch=data.schedule.filter(s=>s.date===d).sort((a,b)=>a.start.localeCompare(b.start));$('#scheduleCount').textContent=sch.length+' ETKİNLİK';$('#scheduleList').innerHTML=sch.length?sch.map(scheduleItem).join(''):'<div class="empty">Henüz saatli etkinlik eklenmedi.</div>';}
 function renderSport(){const d=selectedDate;$('#sportDate').value=d;const sportGoal=Number(data.settings.sportTargetMinutes)||0;$('#sportGoalHeader').textContent=sportGoal?'GÜNLÜK HEDEF · '+sportGoal+' DK':'AKTİVİTE KAYDI';const today=data.sports.filter(s=>s.date===d);const start=weekStart(d),end=new Date(start);end.setDate(end.getDate()+6);const week=data.sports.filter(s=>s.date>=dateISO(start)&&s.date<=dateISO(end));const mins=arr=>arr.reduce((n,s)=>n+Number(s.minutes||0),0);$('#sportToday').textContent=mins(today)+' dk';$('#sportWeek').textContent=mins(week)+' dk';$('#sportCount').textContent=data.sports.length;const count={};data.sports.forEach(s=>count[s.type]=(count[s.type]||0)+1);const fav=Object.entries(count).sort((a,b)=>b[1]-a[1])[0];$('#sportFavorite').textContent=fav?fav[0]:'—';const list=data.sports.filter(s=>s.date<=d).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,12);$('#sportHistory').innerHTML=list.length?list.map(s=>`<div class="row-item"><div class="domain-icon">◉</div><div class="item-main"><div class="item-title">${esc(s.type)}</div><div class="item-meta">${fmtDate(s.date,{day:'numeric',month:'short'})}${s.note?' · '+esc(s.note):''}</div></div><strong style="font-size:11px">${Number(s.minutes)} dk</strong><button class="small-icon" data-action="delete-sport" data-id="${s.id}">×</button></div>`).join(''):'<div class="empty">Henüz aktivite kaydı yok.</div>';$('#restDayBtn').textContent=data.restDays.includes(d)?'Dinlenme günü işaretini kaldır':'Bugünü dinlenme günü işaretle';}
